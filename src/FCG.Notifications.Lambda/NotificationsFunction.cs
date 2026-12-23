@@ -36,7 +36,6 @@ public sealed class NotificationsFunction
             try
             {
                 await using var scope = createScope();
-                // Sem o encaminhamento da LAM-05, a resolução obrigatória falha o lote.
                 var forward = scope.ServiceProvider.GetRequiredService<SqsRecordHandler>();
                 await forward(records[i]);
             }

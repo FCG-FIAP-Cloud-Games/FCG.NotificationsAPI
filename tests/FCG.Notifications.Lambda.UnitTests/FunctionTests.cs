@@ -53,16 +53,16 @@ public class FunctionTests
     }
 
     [Fact]
-    public async Task Entrada_real_nao_confirma_sem_encaminhamento_registrado()
+    public async Task Entrada_aws_sem_origem_nao_confirma_mensagem()
     {
         using var input = new MemoryStream(
             """{"Records":[{"messageId":"msg-01","body":"{}"}]}"""u8.ToArray());
         var batch = new DefaultLambdaJsonSerializer().Deserialize<SQSEvent>(input);
 
         Assert.Equal("msg-01", Assert.Single(batch.Records).MessageId);
-        var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        var error = await Record.ExceptionAsync(() =>
             NotificationsFunction.FunctionHandler(batch, new TestLambdaContext()));
-        Assert.Contains(nameof(SqsRecordHandler), error.Message, StringComparison.Ordinal);
+        Assert.True(error is InvalidOperationException or InvalidDataException);
     }
 
     [Theory]

@@ -24,7 +24,6 @@ internal sealed class SqsOptions
 
     private static string? ValidateArn(string? value, string key)
     {
-        // A configuração de cada gatilho é opcional enquanto o handler é provisório.
         if (value is null)
             return null;
 

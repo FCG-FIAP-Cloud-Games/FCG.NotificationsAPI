@@ -1,5 +1,6 @@
 using FCG.Notifications.Lambda.Bootstrap;
 using FCG.Notifications.Lambda.Configuration;
+using FCG.Notifications.Lambda.Messaging;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace FCG.Notifications.Lambda.UnitTests;
@@ -7,13 +8,15 @@ namespace FCG.Notifications.Lambda.UnitTests;
 public class LambdaBootstrapTests
 {
     [Fact]
-    public async Task Inicializacao_sem_configuracao_registra_somente_as_opcoes()
+    public async Task Inicializacao_sem_configuracao_adianta_apenas_a_raiz_e_bloqueia_roteador()
     {
         var services = new ServiceCollection();
         var options = SqsOptions.Load(_ => null);
         await using var root = LambdaBootstrap.Build(services, options);
 
-        var descriptor = Assert.Single(services);
+        var descriptor = Assert.Single(services, item => item.ServiceType == typeof(SqsOptions));
+        await using var scope = root.CreateAsyncScope();
+        Assert.Throws<InvalidOperationException>(() => scope.ServiceProvider.GetRequiredService<SqsRecordHandler>());
         Assert.Equal(ServiceLifetime.Singleton, descriptor.Lifetime);
         Assert.Same(options, root.GetRequiredService<SqsOptions>());
         Assert.Null(options.UserCreatedQueueArn);

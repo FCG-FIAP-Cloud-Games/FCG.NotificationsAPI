@@ -1,5 +1,7 @@
 using FCG.Notifications.Lambda.Configuration;
+using FCG.Notifications.Lambda.Messaging;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace FCG.Notifications.Lambda.Bootstrap;
 
@@ -14,6 +16,9 @@ internal static class LambdaBootstrap
     internal static ServiceProvider Build(IServiceCollection services, SqsOptions options)
     {
         services.AddSingleton(options);
+        services.AddScoped<SqsEventRouter>();
+        services.TryAddScoped<SqsRecordHandler>(provider =>
+            provider.GetRequiredService<SqsEventRouter>().RouteAsync);
 
         return services.BuildServiceProvider(new ServiceProviderOptions
         {
