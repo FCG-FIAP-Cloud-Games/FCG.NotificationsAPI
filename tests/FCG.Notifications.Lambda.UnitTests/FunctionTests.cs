@@ -13,6 +13,6 @@ public class FunctionTests
         var batch = new DefaultLambdaJsonSerializer().Deserialize<SQSEvent>(input);
 
         Assert.Equal("msg-01", Assert.Single(batch.Records).MessageId);
-        Assert.Throws<NotSupportedException>(() => Function.FunctionHandler(batch));
+        Assert.Throws<NotSupportedException>(() => NotificationsFunction.FunctionHandler(batch));
     }
 }

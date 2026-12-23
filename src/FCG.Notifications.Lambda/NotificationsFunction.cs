@@ -6,7 +6,7 @@ using Amazon.Lambda.SQSEvents;
 
 namespace FCG.Notifications.Lambda;
 
-public sealed class Function
+public sealed class NotificationsFunction
 {
     // Até a LAM-04, falhar o lote inteiro evita confirmar mensagens sem processamento.
     public static SQSBatchResponse FunctionHandler(SQSEvent sqsEvent) =>
