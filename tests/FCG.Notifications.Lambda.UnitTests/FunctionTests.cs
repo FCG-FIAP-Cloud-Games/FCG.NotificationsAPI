@@ -39,13 +39,13 @@ public class FunctionTests
             NotificationsFunction.FunctionHandler(new SQSEvent { Records = [null!] }, new TestLambdaContext()));
 
     [Theory]
-    [InlineData(null, "{}")]
-    [InlineData(" ", "{}")]
-    [InlineData("id", null)]
-    [InlineData("id", " ")]
-    public async Task Rejeita_lote_invalido_antes_do_primeiro_escopo(string? id, string? body)
+    [InlineData(null)]
+    [InlineData(" ")]
+    [InlineData(" id")]
+    [InlineData("first")]
+    public async Task Rejeita_lote_invalido_antes_do_primeiro_escopo(string? id)
     {
-        var invalid = new SQSEvent.SQSMessage { MessageId = id!, Body = body! };
+        var invalid = Message(id!);
         var batch = new SQSEvent { Records = [Message("first"), invalid] };
 
         await Assert.ThrowsAsync<InvalidDataException>(() => NotificationsFunction.ProcessBatchAsync(
@@ -60,9 +60,8 @@ public class FunctionTests
         var batch = new DefaultLambdaJsonSerializer().Deserialize<SQSEvent>(input);
 
         Assert.Equal("msg-01", Assert.Single(batch.Records).MessageId);
-        var error = await Record.ExceptionAsync(() =>
-            NotificationsFunction.FunctionHandler(batch, new TestLambdaContext()));
-        Assert.True(error is InvalidOperationException or InvalidDataException);
+        var result = await NotificationsFunction.FunctionHandler(batch, new TestLambdaContext());
+        Assert.Equal("msg-01", Assert.Single(result.BatchItemFailures).ItemIdentifier);
     }
 
     [Theory]
@@ -96,7 +95,7 @@ public class FunctionTests
     }
 
     [Fact]
-    public async Task Propaga_excecao_original_descarta_escopos_e_interrompe_lote()
+    public async Task Isola_falha_intermediaria_descarta_escopos_e_serializa_resposta_aws()
     {
         var context = new TestLambdaContext();
         var batch = new SQSEvent { Records = [Message("1"), Message("2"), Message("3")] };
@@ -108,14 +107,91 @@ public class FunctionTests
             return record.MessageId == "2" ? Task.FromException(failure) : Task.CompletedTask;
         });
 
-        var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            NotificationsFunction.ProcessBatchAsync(batch, context, root.CreateAsyncScope));
-
-        Assert.Same(failure, error);
-        Assert.Equal(2, seen.Count);
+        var result = await NotificationsFunction.ProcessBatchAsync(batch, context, root.CreateAsyncScope);
+        using var output = new MemoryStream();
+        new DefaultLambdaJsonSerializer().Serialize(result, output);
+        var json = System.Text.Json.Nodes.JsonNode.Parse(output.ToArray());
+        Assert.True(System.Text.Json.Nodes.JsonNode.DeepEquals(
+            System.Text.Json.Nodes.JsonNode.Parse("""{"batchItemFailures":[{"itemIdentifier":"2"}]}"""), json));
+        Assert.Equal(3, seen.Count);
         Assert.All(seen, probe => Assert.True(probe.Disposed));
-        Assert.Contains(context.Logs, line => line.Contains("Falha", StringComparison.Ordinal));
+        Assert.Contains(context.Logs, line => line.Contains("Processados=2 Falhas=1", StringComparison.Ordinal));
         Assert.DoesNotContain(context.Logs, line => line.Contains("privado", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(" ")]
+    public async Task Corpo_invalido_falha_sem_impedir_proxima_mensagem(string? body)
+    {
+        var batch = new SQSEvent { Records = [Message("bad"), Message("ok")] };
+        batch.Records[0].Body = body!;
+        var calls = new List<string>();
+        await using var root = BuildRoot((_, record) =>
+        {
+            calls.Add(record.MessageId);
+            return Task.CompletedTask;
+        });
+        var result = await NotificationsFunction.ProcessBatchAsync(batch, new TestLambdaContext(), root.CreateAsyncScope);
+        Assert.Equal("bad", Assert.Single(result.BatchItemFailures).ItemIdentifier);
+        Assert.Equal("ok", Assert.Single(calls));
+    }
+
+    [Fact]
+    public async Task Falha_na_inicializacao_da_raiz_invalida_invocacao()
+    {
+        var batch = new SQSEvent { Records = [Message("1")] };
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            NotificationsFunction.ProcessBatchAsync(batch, new TestLambdaContext(),
+                () => throw new InvalidOperationException("Inicialização indisponível.")));
+    }
+
+    [Fact]
+    public async Task Falha_na_resolucao_do_handler_nao_confirma_registro()
+    {
+        var services = new ServiceCollection();
+        var calls = 0;
+        services.AddScoped<SqsRecordHandler>(_ => ++calls == 1
+            ? throw new InvalidOperationException()
+            : _ => Task.CompletedTask);
+        await using var root = LambdaBootstrap.Build(services, SqsOptions.Load(_ => null));
+        var batch = new SQSEvent { Records = [Message("1"), Message("2")] };
+        var result = await NotificationsFunction.ProcessBatchAsync(batch, new TestLambdaContext(), root.CreateAsyncScope);
+        Assert.Equal("1", Assert.Single(result.BatchItemFailures).ItemIdentifier);
+        Assert.Equal(2, calls);
+    }
+
+    [Fact]
+    public async Task Descarte_assincrono_com_falha_impede_confirmacao_apenas_do_registro_afetado()
+    {
+        var batch = new SQSEvent { Records = [Message("1"), Message("2")] };
+        await using var root = BuildRoot((probe, record) =>
+        {
+            probe.FailOnDispose = record.MessageId == "1";
+            return Task.CompletedTask;
+        });
+        var result = await NotificationsFunction.ProcessBatchAsync(batch, new TestLambdaContext(), root.CreateAsyncScope);
+        Assert.Equal("1", Assert.Single(result.BatchItemFailures).ItemIdentifier);
+    }
+
+    [Fact]
+    public async Task Tempo_insuficiente_devolve_pendentes_sem_abrir_novos_escopos()
+    {
+        var context = new TestLambdaContext();
+        var batch = new SQSEvent { Records = [Message("1"), Message("2"), Message("3")] };
+        var calls = 0;
+        await using var root = BuildRoot((_, _) =>
+        {
+            context.RemainingTime = TimeSpan.FromMilliseconds(100);
+            return Task.CompletedTask;
+        });
+        var result = await NotificationsFunction.ProcessBatchAsync(batch, context, () =>
+        {
+            calls++;
+            return root.CreateAsyncScope();
+        });
+        Assert.Equal(1, calls);
+        Assert.Equal(["2", "3"], result.BatchItemFailures.Select(item => item.ItemIdentifier));
     }
 
     private static SQSEvent.SQSMessage Message(string id) => new()
@@ -142,11 +218,14 @@ public class FunctionTests
     {
         public SqsOptions Options { get; } = options;
         public bool Disposed { get; private set; }
+        public bool FailOnDispose { get; set; }
 
         public async ValueTask DisposeAsync()
         {
             await Task.Yield();
             Disposed = true;
+            if (FailOnDispose)
+                throw new InvalidOperationException("Falha no descarte.");
         }
     }
 }

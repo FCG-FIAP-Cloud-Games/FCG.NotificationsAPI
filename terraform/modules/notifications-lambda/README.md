@@ -1,4 +1,4 @@
-# Notifications Lambda - LAM-06 a LAM-09
+# Notifications Lambda - LAM-06 a LAM-10
 
 Módulo filho que declara a função, seu grupo de logs e dois gatilhos SQS desabilitados. A role de execução e os vínculos IAM continuam externos. O projeto raiz fornece o provider AWS, as tags padrão, a conta, a região e o backend. Nenhuma leitura de state remoto é necessária neste módulo. A ligação com o ambiente compartilhado depende da decisão do grupo sobre o repositório definitivo.
 
@@ -49,7 +49,7 @@ Ambos têm `enabled = false` explícito. Os limites da LAM-09 só controlam o co
 1. Integrar e testar os dois processadores reais, inclusive a idempotência em reentregas. Confirmar suporte ao runtime escolhido.
 2. Antes mesmo de criar os mappings, validar a role de execução da Lambda, a confiança e as permissões de consumo das duas filas e de gravação de logs. Consulte o contrato da LAM-08 abaixo.
 3. Conferir os ARNs das filas principais, a região, as duas visibilidades informadas e a cota regional disponível para a reserva.
-4. Na LAM-10, testar o retorno por MessageId e configurar `ReportBatchItemFailures` nos dois mappings em conjunto com o handler. A LAM-07 não habilita respostas parciais.
+4. Antes de ativar o consumo, confirme que os dois mappings implantados têm `ReportBatchItemFailures` e que o pacote contém o handler da LAM-10. Sem essa opção, uma resposta normal com falhas individuais pode confirmar todo o lote.
 5. Verificar `messaging.probeEnabled` e `messaging.probeQueue`. Confirmar que o mapping da QueueProbe para pagamentos está desativado e sem processamento pendente. Dois consumidores nessa mesma fila disputam mensagens e a prova pode confirmar pagamentos sem emitir a notificação.
 
 ## LAM-08 — contrato da role externa
@@ -90,7 +90,7 @@ Os padrões são hipóteses de laboratório. Todos os valores são inteiros.
 | `payment_processed_maximum_concurrency` | 2 | 2 a 1000 invocações simultâneas |
 | `reserved_concurrent_executions` | 5 | Pelo menos a soma dos dois limites |
 
-O lote e a janela são comuns aos dois mappings. Cada invocação processa as mensagens sequencialmente e compartilha o timeout entre elas. Um lote unitário limita a reentrega em caso de falha enquanto não houver respostas parciais. Após integrar os processadores reais, meça a duração do lote, o consumo de memória, as reentregas e a capacidade dos serviços dependentes antes de aumentar o lote ou a concorrência.
+O lote e a janela são comuns aos dois mappings. Cada invocação processa as mensagens sequencialmente e compartilha o timeout entre elas. O lote inicial permanece unitário. Após integrar os processadores reais, meça a duração do lote, o consumo de memória, as reentregas e a capacidade dos serviços dependentes antes de aumentar o lote ou a concorrência.
 
 Cada fila pode originar até duas invocações simultâneas com os padrões. Juntas chegam a quatro, deixando uma unidade da reserva fora do alcance dos mappings. A reserva limita a função e reduz a capacidade disponível para outras funções mesmo com os gatilhos desabilitados. Antes do provisionamento, confirme que a conta comporta a reserva e mantém 100 unidades sem reserva na região.
 
@@ -104,6 +104,14 @@ payment_processed_visibility_timeout_seconds = 30
 Para cada fila o módulo exige `6 × timeout + janela ≤ visibilidade ≤ 43200` em segundos. Com 5 s e janela zero, o mínimo é exatamente 30 s. Uma janela de 1 s exige pelo menos 31 s nas duas filas se o timeout permanecer em 5 s. O chamador deve ajustar os parâmetros em conjunto.
 
 Consulte a documentação AWS sobre [lotes e visibilidade](https://docs.aws.amazon.com/lambda/latest/dg/services-sqs-configure.html), [concorrência por fila](https://docs.aws.amazon.com/lambda/latest/dg/services-sqs-scaling.html) e [reserva da função](https://docs.aws.amazon.com/lambda/latest/dg/configuration-concurrency.html).
+
+## LAM-10 - respostas parciais
+
+Os dois mappings Standard continuam desabilitados. Quando ativos, usam [respostas parciais do SQS](https://docs.aws.amazon.com/lambda/latest/dg/services-sqs-errorhandling.html). O handler valida todos os identificadores antes do primeiro escopo. Um registro nulo, um MessageId ausente, com espaços ou repetido, ou uma falha na inicialização da raiz invalida a invocação inteira.
+
+Falhas no corpo, roteamento, resolução, processamento ou descarte assíncrono entram em `batchItemFailures` pelo MessageId do SQS. Os registros seguintes continuam em ordem. Cancelamento interrompe o lote e inclui o registro corrente e os restantes. Com 500 ms ou menos antes de iniciar outro registro, o handler devolve os pendentes. A margem é provisória e não interrompe trabalho já iniciado.
+
+Um timeout fatal impede a resposta parcial e pode causar reentrega do lote inteiro. O descarte também pode falhar depois de um efeito externo. Os processadores precisam tolerar reentregas. Monitore as contagens de falhas mesmo em invocações concluídas normalmente.
 
 ## Validar sem backend
 

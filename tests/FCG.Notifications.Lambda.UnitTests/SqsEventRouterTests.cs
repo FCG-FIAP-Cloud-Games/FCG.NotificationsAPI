@@ -45,6 +45,13 @@ public class SqsEventRouterTests
         Records = [new SQSEvent.SQSMessage { EventSourceArn = arn!, MessageId = "record", Body = body }]
     };
 
+    // Verifica a causa exata antes de o handler convertê-la em falha parcial.
+    private static async Task RouteAsync(ServiceProvider root, string? arn, string body)
+    {
+        await using var scope = root.CreateAsyncScope();
+        await scope.ServiceProvider.GetRequiredService<SqsRecordHandler>()(Batch(arn, body).Records[0]);
+    }
+
     private static Task<SQSBatchResponse> Run(ServiceProvider root, string? arn, string body,
         TestLambdaContext? context = null) =>
         NotificationsFunction.ProcessBatchAsync(Batch(arn, body), context ?? new TestLambdaContext(), root.CreateAsyncScope);
@@ -138,7 +145,7 @@ public class SqsEventRouterTests
     public async Task Origem_exige_arn_integral_antes_de_ler_json(string? arn)
     {
         await using var root = LambdaBootstrap.Build(new ServiceCollection(), Options());
-        var error = await Assert.ThrowsAsync<InvalidDataException>(() => Run(root, arn, "{"));
+        var error = await Assert.ThrowsAsync<InvalidDataException>(() => RouteAsync(root, arn, "{"));
         Assert.Contains("origem", error.Message, StringComparison.Ordinal);
     }
 
@@ -159,7 +166,8 @@ public class SqsEventRouterTests
     public async Task Sem_processador_nao_confirma(string arn, string json)
     {
         await using var root = LambdaBootstrap.Build(new ServiceCollection(), Options());
-        await Assert.ThrowsAsync<InvalidOperationException>(() => Run(root, arn, json));
+        var result = await Run(root, arn, json);
+        Assert.Equal("record", Assert.Single(result.BatchItemFailures).ItemIdentifier);
     }
 
     [Theory]
@@ -171,7 +179,7 @@ public class SqsEventRouterTests
     public async Task Rejeita_json_invalido_envelope_ou_evento_em_fila_errada(string arn, string json)
     {
         await using var root = LambdaBootstrap.Build(new ServiceCollection(), Options());
-        var error = await Assert.ThrowsAsync<InvalidDataException>(() => Run(root, arn, json));
+        var error = await Assert.ThrowsAsync<InvalidDataException>(() => RouteAsync(root, arn, json));
         Assert.DoesNotContain("demo@example.invalid", error.ToString(), StringComparison.Ordinal);
     }
 
@@ -186,7 +194,7 @@ public class SqsEventRouterTests
         {
             var incomplete = original.DeepClone().AsObject();
             incomplete.Remove(field.Key);
-            await Assert.ThrowsAsync<InvalidDataException>(() => Run(root, arn, incomplete.ToJsonString()));
+            await Assert.ThrowsAsync<InvalidDataException>(() => RouteAsync(root, arn, incomplete.ToJsonString()));
         }
     }
 
@@ -201,7 +209,7 @@ public class SqsEventRouterTests
     {
         await using var root = LambdaBootstrap.Build(new ServiceCollection(), Options());
         var body = PaymentJson.Replace("\"Approved\"", status, StringComparison.Ordinal);
-        await Assert.ThrowsAsync<InvalidDataException>(() => Run(root, Payments, body));
+        await Assert.ThrowsAsync<InvalidDataException>(() => RouteAsync(root, Payments, body));
     }
 
     [Theory]
@@ -214,12 +222,12 @@ public class SqsEventRouterTests
         {
             var item = JsonNode.Parse(json)!;
             item[key] = key == "version" ? JsonValue.Create(2) : JsonValue.Create(Guid.Empty);
-            await Assert.ThrowsAsync<InvalidDataException>(() => Run(root, arn, item.ToJsonString()));
+            await Assert.ThrowsAsync<InvalidDataException>(() => RouteAsync(root, arn, item.ToJsonString()));
         }
     }
 
     [Fact]
-    public async Task Falha_do_processador_interrompe_lote_sem_expor_dados()
+    public async Task Falhas_em_todos_os_registros_retornam_ids_sqs_sem_expor_dados()
     {
         var context = new TestLambdaContext();
         var calls = 0;
@@ -232,10 +240,51 @@ public class SqsEventRouterTests
         await using var root = LambdaBootstrap.Build(services, Options());
         var batch = Batch(Users, UserJson);
         batch.Records.Add(new SQSEvent.SQSMessage { MessageId = "second", EventSourceArn = Users, Body = UserJson });
-        var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            NotificationsFunction.ProcessBatchAsync(batch, context, root.CreateAsyncScope));
-        Assert.Equal(1, calls);
-        Assert.DoesNotContain("demo@example.invalid", error.ToString(), StringComparison.Ordinal);
+        var result = await NotificationsFunction.ProcessBatchAsync(batch, context, root.CreateAsyncScope);
+        Assert.Equal(2, calls);
+        Assert.Equal(["record", "second"], result.BatchItemFailures.Select(item => item.ItemIdentifier));
         Assert.DoesNotContain(context.Logs, line => line.Contains("demo@example.invalid", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Isola_json_arn_e_versao_invalidos_com_roteador_real()
+    {
+        var calls = 0;
+        var services = new ServiceCollection();
+        services.AddScoped<Func<UserCreatedEvent, Task>>(_ => _ =>
+        {
+            calls++;
+            return Task.CompletedTask;
+        });
+        await using var root = LambdaBootstrap.Build(services, Options());
+        var batch = Batch(Users, UserJson);
+        batch.Records.AddRange([
+            new() { MessageId = "json", EventSourceArn = Users, Body = "{" },
+            new() { MessageId = "arn", EventSourceArn = Users + "-other", Body = UserJson },
+            new() { MessageId = "version", EventSourceArn = Users,
+                Body = UserJson.Replace("\"version\":1", "\"version\":2", StringComparison.Ordinal) },
+            new() { MessageId = "last", EventSourceArn = Users, Body = UserJson }
+        ]);
+        var result = await NotificationsFunction.ProcessBatchAsync(batch, new TestLambdaContext(), root.CreateAsyncScope);
+        Assert.Equal(2, calls);
+        Assert.Equal(["json", "arn", "version"], result.BatchItemFailures.Select(item => item.ItemIdentifier));
+    }
+
+    [Fact]
+    public async Task Cancelamento_do_processador_devolve_atual_e_restantes()
+    {
+        var calls = 0;
+        var services = new ServiceCollection();
+        services.AddScoped<Func<UserCreatedEvent, Task>>(_ => _ =>
+            ++calls == 2 ? throw new OperationCanceledException() : Task.CompletedTask);
+        await using var root = LambdaBootstrap.Build(services, Options());
+        var batch = Batch(Users, UserJson);
+        batch.Records.AddRange([
+            new() { MessageId = "current", EventSourceArn = Users, Body = UserJson },
+            new() { MessageId = "pending", EventSourceArn = Users, Body = UserJson }
+        ]);
+        var result = await NotificationsFunction.ProcessBatchAsync(batch, new TestLambdaContext(), root.CreateAsyncScope);
+        Assert.Equal(2, calls);
+        Assert.Equal(["current", "pending"], result.BatchItemFailures.Select(item => item.ItemIdentifier));
     }
 }

@@ -12,6 +12,24 @@ variables {
   payment_processed_visibility_timeout_seconds = 30
 }
 
+run "respostas_parciais_sem_ativar_consumo" {
+  command = plan
+  variables {
+    batch_size = 3
+  }
+
+  assert {
+    condition = alltrue([
+      for mapping in [
+        aws_lambda_event_source_mapping.user_created,
+        aws_lambda_event_source_mapping.payment_processed
+      ] : mapping.enabled == false && mapping.batch_size == 3 &&
+      one(mapping.function_response_types) == "ReportBatchItemFailures"
+    ])
+    error_message = "Ambos os mappings devem continuar desabilitados e aceitar respostas parciais."
+  }
+}
+
 run "laboratorio" {
   command = plan
   assert {

@@ -18,5 +18,5 @@ internal sealed class TestLambdaContext : ILambdaContext, ILambdaLogger
     public string LogGroupName => throw new NotSupportedException();
     public string LogStreamName => throw new NotSupportedException();
     public int MemoryLimitInMB => throw new NotSupportedException();
-    public TimeSpan RemainingTime => throw new NotSupportedException();
+    public TimeSpan RemainingTime { get; set; } = TimeSpan.FromSeconds(5);
 }

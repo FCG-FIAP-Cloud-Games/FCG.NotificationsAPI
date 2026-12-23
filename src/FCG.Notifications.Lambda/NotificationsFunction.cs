@@ -11,6 +11,8 @@ namespace FCG.Notifications.Lambda;
 
 public sealed class NotificationsFunction
 {
+    private static readonly TimeSpan ResponseMargin = TimeSpan.FromMilliseconds(500);
+
     public static Task<SQSBatchResponse> FunctionHandler(SQSEvent sqsEvent, ILambdaContext context) =>
         ProcessBatchAsync(sqsEvent, context, LambdaBootstrap.CreateMessageScope);
 
@@ -21,32 +23,56 @@ public sealed class NotificationsFunction
         ArgumentNullException.ThrowIfNull(context);
         var records = sqsEvent.Records ?? throw new InvalidDataException("Coleção Records ausente.");
 
-        context.Logger.LogLine($"Lote SQS recebido. Registros={records.Count}");
-        // Validar o lote antes de produzir efeitos que se repetiriam em uma nova tentativa.
+        // Sem identificação inequívoca, a resposta parcial não é segura.
+        var ids = new HashSet<string>(StringComparer.Ordinal);
         for (var i = 0; i < records.Count; i++)
         {
-            var record = records[i];
-            if (record is null || string.IsNullOrWhiteSpace(record.MessageId) ||
-                string.IsNullOrWhiteSpace(record.Body))
-                throw new InvalidDataException($"Registro SQS inválido na posição {i}.");
+            var id = records[i]?.MessageId;
+            if (string.IsNullOrEmpty(id) || id.Any(char.IsWhiteSpace) || !ids.Add(id))
+                throw new InvalidDataException($"Identificação SQS inválida na posição {i}.");
         }
 
-        for (var i = 0; i < records.Count; i++)
+        var failures = new List<SQSBatchResponse.BatchItemFailure>();
+        var next = 0;
+        for (; next < records.Count; next++)
         {
+            if (context.RemainingTime <= ResponseMargin)
+                break;
+
+            var record = records[next];
+            var id = record.MessageId;
+            if (string.IsNullOrWhiteSpace(record.Body))
+            {
+                failures.Add(new() { ItemIdentifier = id });
+                continue;
+            }
+
+            // A inicialização da raiz e a criação do escopo podem invalidar a invocação.
+            var scope = createScope();
             try
             {
-                await using var scope = createScope();
-                var forward = scope.ServiceProvider.GetRequiredService<SqsRecordHandler>();
-                await forward(records[i]);
+                await using (scope)
+                {
+                    var forward = scope.ServiceProvider.GetRequiredService<SqsRecordHandler>();
+                    await forward(record);
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                // O registro corrente também precisa ser reentregue.
+                break;
             }
             catch (Exception)
             {
-                context.Logger.LogLine($"Falha no lote SQS. Posição={i}");
-                throw;
+                failures.Add(new() { ItemIdentifier = id });
             }
         }
 
-        context.Logger.LogLine($"Lote SQS concluído. Registros={records.Count}");
-        return new SQSBatchResponse([]);
+        var pending = records.Count - next;
+        for (; next < records.Count; next++)
+            failures.Add(new() { ItemIdentifier = records[next].MessageId });
+
+        context.Logger.LogLine($"Lote SQS. Registros={records.Count} Processados={records.Count - failures.Count} Falhas={failures.Count} Pendentes={pending}");
+        return new SQSBatchResponse(failures);
     }
 }

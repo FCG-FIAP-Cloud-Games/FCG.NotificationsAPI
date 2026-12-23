@@ -38,6 +38,10 @@ internal sealed class SqsEventRouter
             var process = _scope.GetRequiredService<Func<T, Task>>();
             await process(message);
         }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
         catch (Exception)
         {
             // O runtime pode registrar a exceção propagada. Não anexar detalhes do processador.
