@@ -10,16 +10,17 @@ terraform {
 }
 
 resource "aws_lambda_function" "notifications" {
-  function_name    = var.function_name
-  role             = var.execution_role_arn
-  runtime          = "dotnet8"
-  handler          = "FCG.Notifications.Lambda::FCG.Notifications.Lambda.NotificationsFunction::FunctionHandler"
-  architectures    = ["x86_64"]
-  filename         = var.package_path
-  source_code_hash = filebase64sha256(var.package_path)
-  memory_size      = var.memory_size
-  timeout          = var.timeout
-  tags             = merge(var.tags, { Environment = var.environment })
+  function_name                  = var.function_name
+  role                           = var.execution_role_arn
+  runtime                        = "dotnet8"
+  handler                        = "FCG.Notifications.Lambda::FCG.Notifications.Lambda.NotificationsFunction::FunctionHandler"
+  architectures                  = ["x86_64"]
+  filename                       = var.package_path
+  source_code_hash               = filebase64sha256(var.package_path)
+  memory_size                    = var.memory_size
+  timeout                        = var.timeout
+  reserved_concurrent_executions = var.reserved_concurrent_executions
+  tags                           = merge(var.tags, { Environment = var.environment })
 
   environment {
     variables = {

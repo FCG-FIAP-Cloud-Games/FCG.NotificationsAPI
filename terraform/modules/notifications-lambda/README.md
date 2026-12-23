@@ -1,4 +1,4 @@
-# Notifications Lambda — LAM-06 a LAM-08
+# Notifications Lambda - LAM-06 a LAM-09
 
 Módulo filho que declara a função, seu grupo de logs e dois gatilhos SQS desabilitados. A role de execução e os vínculos IAM continuam externos. O projeto raiz fornece o provider AWS, as tags padrão, a conta, a região e o backend. Nenhuma leitura de state remoto é necessária neste módulo. A ligação com o ambiente compartilhado depende da decisão do grupo sobre o repositório definitivo.
 
@@ -26,7 +26,8 @@ Passe o ZIP ao executor do Terraform antes do plan e mantenha o mesmo arquivo at
 | execution_role_arn | Role da Lambda fornecida pela Infra, com confiança e permissões verificadas pelo responsável |
 | user_created_queue_arn | `messaging.queues["notifications-user-created"].arn` |
 | payment_processed_queue_arn | `messaging.queues["notifications-payment-processed"].arn` |
-| memory_size / timeout | 256 MB e 5 segundos até a revisão na LAM-09 |
+| user_created_visibility_timeout_seconds | Visibilidade da fila de cadastro, obrigatória |
+| payment_processed_visibility_timeout_seconds | Visibilidade da fila de pagamento, obrigatória |
 
 Na mesma configuração Terraform, passe as referências das filas diretamente. Entre repositórios, forneça o artefato e os valores do output messaging do ambiente correto. Verifique conta e região no chamador. Versione a referência do módulo ao integrá-lo e mantenha o lock do provider no projeto raiz.
 
@@ -41,13 +42,13 @@ Os dois mappings apontam para `aws_lambda_function.notifications.arn`. Cada um r
 | `user_created_queue_arn` | `Sqs__UserCreatedQueueArn` | `user_created_mapping_uuid` |
 | `payment_processed_queue_arn` | `Sqs__PaymentProcessedQueueArn` | `payment_processed_mapping_uuid` |
 
-Ambos têm `enabled = false` explícito. Até a LAM-09, cada lote contém no máximo uma mensagem e a janela de agrupamento é zero. Isso limita o impacto de uma falha por lote. Não limita a concorrência entre invocações.
+Ambos têm `enabled = false` explícito. Os limites da LAM-09 só controlam o consumo após a ativação.
 
 ### Antes da ativação
 
 1. Integrar e testar os dois processadores reais, inclusive a idempotência em reentregas. Confirmar suporte ao runtime escolhido.
 2. Antes mesmo de criar os mappings, validar a role de execução da Lambda, a confiança e as permissões de consumo das duas filas e de gravação de logs. Consulte o contrato da LAM-08 abaixo.
-3. Conferir os ARNs das filas principais do ambiente e a região da função. Na LAM-09, revisar a visibilidade das filas com a recomendação de pelo menos seis vezes o timeout da função mais a janela de agrupamento. Os valores atuais de referência são 30 s de visibilidade, 5 s de timeout e 0 s de janela.
+3. Conferir os ARNs das filas principais, a região, as duas visibilidades informadas e a cota regional disponível para a reserva.
 4. Na LAM-10, testar o retorno por MessageId e configurar `ReportBatchItemFailures` nos dois mappings em conjunto com o handler. A LAM-07 não habilita respostas parciais.
 5. Verificar `messaging.probeEnabled` e `messaging.probeQueue`. Confirmar que o mapping da QueueProbe para pagamentos está desativado e sem processamento pendente. Dois consumidores nessa mesma fila disputam mensagens e a prova pode confirmar pagamentos sem emitir a notificação.
 
@@ -75,6 +76,35 @@ O módulo recebe `execution_role_arn` e não altera a role ou seus vínculos. A 
 
 Referências da AWS: [confiança da role](https://docs.aws.amazon.com/lambda/latest/dg/lambda-intro-execution-role.html), [ações para SQS](https://docs.aws.amazon.com/aws-managed-policy/latest/reference/AWSLambdaSQSQueueExecutionRole.html), [recursos de logs](https://docs.aws.amazon.com/service-authorization/latest/reference/list_logs.html) e [SSE-SQS](https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/sqs-configure-sqs-sse-queue.html).
 
+## LAM-09 - limites operacionais
+
+Os padrões são hipóteses de laboratório. Todos os valores são inteiros.
+
+| Entrada | Padrão | Limite do módulo |
+| --- | ---: | --- |
+| `memory_size` | 256 MB | 128 a 10240 MB |
+| `timeout` | 5 s | 1 a 900 s, mantendo o teto conservador do módulo |
+| `batch_size` | 1 | 1 a 10000 mensagens por lote Standard |
+| `maximum_batching_window_in_seconds` | 0 s | 0 a 300 s, mínimo de 1 s para lotes acima de 10 |
+| `user_created_maximum_concurrency` | 2 | 2 a 1000 invocações simultâneas |
+| `payment_processed_maximum_concurrency` | 2 | 2 a 1000 invocações simultâneas |
+| `reserved_concurrent_executions` | 5 | Pelo menos a soma dos dois limites |
+
+O lote e a janela são comuns aos dois mappings. Cada invocação processa as mensagens sequencialmente e compartilha o timeout entre elas. Um lote unitário limita a reentrega em caso de falha enquanto não houver respostas parciais. Após integrar os processadores reais, meça a duração do lote, o consumo de memória, as reentregas e a capacidade dos serviços dependentes antes de aumentar o lote ou a concorrência.
+
+Cada fila pode originar até duas invocações simultâneas com os padrões. Juntas chegam a quatro, deixando uma unidade da reserva fora do alcance dos mappings. A reserva limita a função e reduz a capacidade disponível para outras funções mesmo com os gatilhos desabilitados. Antes do provisionamento, confirme que a conta comporta a reserva e mantém 100 unidades sem reserva na região.
+
+O chamador deve fornecer a visibilidade de cada fila principal. Na referência da Infra, `terraform/environments/dev/messaging.tf` define 30 s para ambas e o output `messaging.queues` não expõe esse atributo. Passe os valores confirmados pelo responsável pelas filas e atualize-os se a Infra mudar. O módulo não consulta a AWS nem detecta divergência entre o valor informado e o efetivo.
+
+```hcl
+user_created_visibility_timeout_seconds      = 30
+payment_processed_visibility_timeout_seconds = 30
+```
+
+Para cada fila o módulo exige `6 × timeout + janela ≤ visibilidade ≤ 43200` em segundos. Com 5 s e janela zero, o mínimo é exatamente 30 s. Uma janela de 1 s exige pelo menos 31 s nas duas filas se o timeout permanecer em 5 s. O chamador deve ajustar os parâmetros em conjunto.
+
+Consulte a documentação AWS sobre [lotes e visibilidade](https://docs.aws.amazon.com/lambda/latest/dg/services-sqs-configure.html), [concorrência por fila](https://docs.aws.amazon.com/lambda/latest/dg/services-sqs-scaling.html) e [reserva da função](https://docs.aws.amazon.com/lambda/latest/dg/configuration-concurrency.html).
+
 ## Validar sem backend
 
 Execute na raiz de FCG.NotificationsAPI com Terraform 1.11 ou superior da série 1.x. A inicialização requer o provider hashicorp/aws compatível com ~> 6.75.0 em cache ou acesso ao registry.
@@ -85,6 +115,7 @@ $check = Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $check | Out-Null
 Copy-Item -Path "$module/*.tf" -Destination $check
 Copy-Item -Path "$module/iam" -Destination "$check/iam" -Recurse
+Copy-Item -Path "$module/tests" -Destination "$check/tests" -Recurse
 $lock = git -C ../FCG-FIAP-Repo-Infra show origin/develop:terraform/environments/dev/.terraform.lock.hcl
 if ($LASTEXITCODE -or !($lock -match 'version\s+= "6\.75\.0"')) { throw 'Confira o lock da Infra para AWS 6.75.0.' }
 $lock | Set-Content -LiteralPath "$check/.terraform.lock.hcl" -Encoding ascii
@@ -94,4 +125,8 @@ terraform "-chdir=$check" init -backend=false -input=false -lockfile=readonly
 if ($LASTEXITCODE) { throw 'Falha no init' }
 terraform "-chdir=$check" validate
 if ($LASTEXITCODE) { throw 'Falha no validate' }
+terraform "-chdir=$check" test
+if ($LASTEXITCODE) { throw 'Falha nos testes simulados' }
 ```
+
+Os testes usam `mock_provider "aws"` e somente `command = plan`. O arquivo local `main.tf` fornece bytes para o cálculo do hash nos testes, sem exigir um ZIP nem validar o pacote real.
