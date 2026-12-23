@@ -14,3 +14,14 @@ obj/
 ## OS
 .DS_Store
 Thumbs.db
+
+## Lambda and Terraform local artifacts
+/artifacts/notifications-lambda/
+**/.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+*.tfvars
+*.tfvars.json
+crash.log
+crash.*.log
