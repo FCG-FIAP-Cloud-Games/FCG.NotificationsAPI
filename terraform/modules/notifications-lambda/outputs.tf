@@ -9,3 +9,11 @@ output "function_arn" {
 output "source_code_hash" {
   value = aws_lambda_function.notifications.source_code_hash
 }
+
+output "user_created_mapping_uuid" {
+  value = aws_lambda_event_source_mapping.user_created.uuid
+}
+
+output "payment_processed_mapping_uuid" {
+  value = aws_lambda_event_source_mapping.payment_processed.uuid
+}
