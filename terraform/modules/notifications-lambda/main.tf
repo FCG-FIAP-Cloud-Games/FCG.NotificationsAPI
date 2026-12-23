@@ -28,6 +28,8 @@ resource "aws_lambda_function" "notifications" {
     }
   }
 
+  depends_on = [aws_cloudwatch_log_group.notifications]
+
   lifecycle {
     precondition {
       condition     = var.user_created_queue_arn != var.payment_processed_queue_arn
