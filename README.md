@@ -1,5 +1,15 @@
 # FCG.NotificationsAPI
 
+## Fase 3 — Notifications Serverless (EP02-01, issue #91)
+
+A [Lambda de notificações](src/FCG.Notifications.Lambda/) recebe lotes SQS de cadastro e pagamento. O laboratório local validou o processamento com Moto e processadores simulados. **Os dois gatilhos estão desabilitados no Terraform.** A integração dos processadores reais, a implantação e a homologação na AWS continuam pendentes.
+
+- [Arquitetura, contratos, evidências e operação](docs/serverless.md)
+- [Executar o laboratório isolado](tests/lam11/README.md)
+- [Empacotar a função e validar o módulo Terraform](terraform/modules/notifications-lambda/README.md)
+
+## Fase 2 — API e consumidores RabbitMQ
+
 Microsserviço da FCG (FIAP Cloud Games) que **consome eventos de domínio pelo RabbitMQ e envia e-mails por SMTP**: boas-vindas quando uma conta é criada e confirmação quando um pagamento é aprovado. Ele não acessa os bancos de Users, Catalog ou Payments; reage apenas a eventos e mantém uma projeção própria de e-mails.
 
 ## Início rápido

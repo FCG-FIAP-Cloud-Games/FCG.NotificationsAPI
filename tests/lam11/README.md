@@ -57,4 +57,15 @@ MOTO users DLQ=3 source=0
 MOTO payments DLQ=2 source=0
 ```
 
-Essas linhas são critérios de aceitação. Para comprovar o redrive, registre a saída efetiva de `Verify`. A homologação AWS ainda deve verificar o acionamento real dos mappings, IAM, visibilidade, duplicatas, telemetria e comportamento dos processadores definitivos.
+## Evidência da homologação local
+
+Na execução de `Verify` informada pelo responsável pelo laboratório, **4 de 4 testes passaram em aproximadamente 39 segundos**. Esses casos já integram os 126 testes .NET aprovados.
+
+| Fila | Enviadas | Sucessos | Na DLQ | Restantes na origem |
+| --- | ---: | ---: | ---: | ---: |
+| Cadastro | 5 | 2 | 3 | 0 |
+| Pagamento | 4 | 2 | 2 | 0 |
+
+O Moto fez o redrive após cinco recebimentos. A remoção do contêiner foi confirmada. A execução não criou redes nem volumes. Em novas execuções, guarde a saída de `Verify` com as duas contagens e a confirmação da limpeza.
+
+A [homologação na AWS](../../docs/serverless.md) ainda deve verificar o acionamento real dos mappings, IAM, visibilidade, duplicatas, telemetria e comportamento dos processadores definitivos.
