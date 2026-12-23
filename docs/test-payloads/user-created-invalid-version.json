@@ -1,0 +1,9 @@
+{
+  "eventId": "8a2d5e61-4b3c-4d70-b1e9-6c0f3a7d8b04",
+  "correlationId": "1e9b6c27-5d4a-4f83-9b2c-8d3e0a6f1c05",
+  "occurredAt": "2026-10-22T12:11:00Z",
+  "version": 2,
+  "userId": "6b3f9a05-1c7e-4d28-8f4b-0a5d2c9e7b06",
+  "name": "Teste versão não suportada",
+  "email": "destinatario-de-teste@example.net"
+}

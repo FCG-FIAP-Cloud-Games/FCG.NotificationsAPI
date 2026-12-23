@@ -263,6 +263,20 @@ Payloads prontos em [`docs/test-payloads/`](docs/test-payloads/):
 
 Em **Exchanges** → exchange desejado → **Publish message**: deixe a *routing key* vazia, defina `content_type = application/json` e cole o JSON em *Payload*. Para o pagamento, publique antes o `user-created.json` (mesmo `userId`). Ao repetir um evento, troque `eventId`, `correlationId` e os IDs de pedido e pagamento. Os endereços `example.net` são marcadores: troque por uma caixa sua.
 
+### Processamento independente do `UserCreatedEvent`
+
+A Application expõe `IProcessadorUserCreated` para processar JSON puro ou o envelope MassTransit sem depender de broker, UsersAPI ou Lambda. Ele valida o contrato, grava a projeção de e-mail, gera as boas-vindas e usa as portas de envio e idempotência. Eventos inválidos são permanentes; falhas de persistência ou envio são transitórias e permitem nova tentativa. O resultado e o escopo estruturado dos logs preservam `EventId` e `CorrelationId`; logs não incluem nome nem e-mail.
+
+O fluxo, os contratos, os motivos de validação e as limitações da janela de envio estão detalhados em [`docs/user-created-processamento.md`](docs/user-created-processamento.md). Os testes independentes cobrem evento válido, inválidos, duplicado e falha transitória com dublês em memória.
+
+| Payload independente | Resultado esperado |
+|---|---|
+| `user-created.json` | `Processado`, com envio e projeção |
+| `user-created-invalid-email.json` | `Invalido` / `EmailInvalido` |
+| `user-created-invalid-version.json` | `Invalido` / `VersaoNaoSuportada` |
+| `user-created-missing-name.json` | `Invalido` / `NomeVazio` |
+| `user-created-duplicate.json` após `user-created.json` | `Duplicado`, sem segundo envio |
+
 ### Como ler as filas no RabbitMQ
 
 | Fila | Significado |

@@ -1,0 +1,19 @@
+{
+  "messageId": "f1a9c3e5-2b7d-4086-a4c1-7e5b9d0f3a10",
+  "conversationId": "d7b2e0a4-6c58-4f19-8a3e-1c9f5b7d2a11",
+  "sourceAddress": "rabbitmq://localhost/usersapi",
+  "destinationAddress": "rabbitmq://localhost/UserCreatedEvent",
+  "messageType": [
+    "urn:message:FCG.Notifications.Application.Messaging.Contracts:UserCreatedEvent"
+  ],
+  "message": {
+    "eventId": "7e3b1d95-8a40-4c26-b5f7-2d9a6c0e4b12",
+    "correlationId": "b6c8f2a1-3e57-4d09-9a1b-5f7e0c3d8a13",
+    "occurredAt": "2026-10-22T12:13:00Z",
+    "version": 1,
+    "userId": "4f0a7c92-1b6d-4e83-8c5a-3d9e2b1f7a14",
+    "name": "Teste envelope MassTransit",
+    "email": "destinatario-de-teste@example.net"
+  },
+  "sentTime": "2026-10-22T12:13:00Z"
+}

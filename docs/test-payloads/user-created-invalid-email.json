@@ -1,0 +1,9 @@
+{
+  "eventId": "3f0b7a52-6c1d-4a58-9a0e-1b6d1f6c2a01",
+  "correlationId": "5c1f8d34-2e7a-4b9c-8d10-7a4e9b3c5d02",
+  "occurredAt": "2026-10-22T12:10:00Z",
+  "version": 1,
+  "userId": "0d6e4c18-93b2-4f7a-a5c3-2e8b1d7f4a03",
+  "name": "Teste e-mail inválido",
+  "email": "isto-nao-e-um-email"
+}
