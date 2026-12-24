@@ -68,7 +68,8 @@ public static class PaymentEventReader
 
             return PaymentProcessedEventValidator.IsValid(payment) ? (payment, null) : Invalid("InvalidId");
         }
-        catch (JsonException)
+        // O JsonDocument pode adiar a validação do par UTF-16 até a leitura do nome ou valor.
+        catch (Exception error) when (error is JsonException or InvalidOperationException)
         {
             return Invalid("InvalidJson");
         }

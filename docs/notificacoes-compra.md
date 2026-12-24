@@ -55,6 +55,6 @@ Na entrada SQS, JSON inválido ou conflito gera falha individual. O handler devo
 
 1. `TryBeginAsync` deve reservar atomicamente por evento e pagamento para este consumidor. `Completed` indica repetição, `Conflict` indica dados incompatíveis e `InProgress` exige nova tentativa. Só `Acquired` autoriza prosseguir.
 2. Usar `attemptId` para que apenas o dono da reserva possa concluí-la ou liberá-la. O `CorrelationId` serve para rastreamento. Duas compras distintas do mesmo usuário podem compartilhar essa referência.
-3. Se o envio falhar, o processador solicita `AbortAsync`. Se o envio retornar com sucesso e `CompleteAsync` falhar, a reserva fica pendente para reconciliação. Prever recuperação de reservas órfãs e deduplicação na entrega. Um provedor pode aceitar a mensagem e perder a resposta, portanto a reserva sozinha não garante envio único.
+3. Se o envio falhar, o processador solicita `AbortAsync`. Se o envio retornar com sucesso e `CompleteAsync` falhar, a reserva fica pendente para reconciliação. Se a liberação falhar antes do envio, recuperar a reserva órfã sem liberar tentativas ainda ativas. Se o envio já puder ter ocorrido, verificar o histórico de entrega antes de tentar de novo. Um provedor pode aceitar a mensagem e perder a resposta, portanto a reserva sozinha não garante envio único.
 
 O teste integrado da fila, da Lambda, da persistência e do provedor de e-mail fica para a união das quatro frentes.

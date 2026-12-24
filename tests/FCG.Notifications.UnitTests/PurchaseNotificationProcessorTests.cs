@@ -83,6 +83,20 @@ public class PurchaseNotificationProcessorTests
         Assert.DoesNotContain(Email, _logger.Text);
     }
 
+    [Theory]
+    [InlineData("""{"status":"\uD800"}""")]
+    [InlineData("""{"\uD800":"Approved"}""")]
+    [InlineData("""{"status":"Approved","version":1,"occurredAt":"2026-12-18T12:02:00Z","amount":59.9,"currency":"\uD800"}""")]
+    public async Task Unicode_malformado_e_invalido_antes_da_reserva(string body)
+    {
+        var result = await Processor().ProcessAsync(body, Ct);
+
+        Assert.Equal(PurchaseOutcome.Invalid, result.Outcome);
+        Assert.Equal("InvalidJson", result.Reason);
+        Assert.Equal(0, _inbox.Attempts);
+        Assert.Empty(_sender.Messages);
+    }
+
     [Fact]
     public async Task Ausencia_de_status_nao_assume_aprovacao_e_mantem_ids_validos()
     {
