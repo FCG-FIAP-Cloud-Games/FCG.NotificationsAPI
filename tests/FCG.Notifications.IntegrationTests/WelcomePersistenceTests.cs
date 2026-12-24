@@ -6,6 +6,7 @@ using FCG.Notifications.Domain.Notifications.Enums;
 using FCG.Notifications.Infrastructure.Data;
 using FCG.Notifications.Infrastructure.Delivery;
 using FCG.Notifications.Infrastructure.Messaging.Consumers;
+using FCG.Notifications.Infrastructure.Messaging.Processors;
 using MassTransit;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -157,12 +158,13 @@ public class WelcomePersistenceTests
         using var provider = new ServiceCollection()
             .AddSingleton<IWelcomeEmailService>(new WelcomeEmailService(smtp))
             .AddSingleton<IUserEmailRepository>(new UserEmailRepository(db))
-            .AddSingleton<ILogger<UserCreatedEventConsumer>>(NullLogger<UserCreatedEventConsumer>.Instance)
+            .AddSingleton<ILogger<UserCreatedEventProcessor>>(NullLogger<UserCreatedEventProcessor>.Instance)
             .AddSingleton(new NotificationsDispatcherOptions { Enabled = enabled })
             .AddSingleton<IConfiguration>(configuration ?? Configuration())
             .AddSingleton<IInboxStore>(new InboxStore(db))
             .AddSingleton<IUnitOfWork>(new UnitOfWork(db))
             .AddSingleton<INotificationRepository>(new NotificationRepository(db))
+            .AddTransient<UserCreatedEventProcessor>()
             .AddTransient<UserCreatedEventConsumer>()
             .BuildServiceProvider(true);
         var consumer = provider.GetRequiredService<UserCreatedEventConsumer>();

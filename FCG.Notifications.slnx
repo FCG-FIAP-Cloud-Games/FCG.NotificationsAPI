@@ -4,6 +4,7 @@
     <Project Path="src/FCG.Notifications.Application/FCG.Notifications.Application.csproj" />
     <Project Path="src/FCG.Notifications.Domain/FCG.Notifications.Domain.csproj" />
     <Project Path="src/FCG.Notifications.Infrastructure/FCG.Notifications.Infrastructure.csproj" />
+    <Project Path="src/FCG.Notifications.Lambda/FCG.Notifications.Lambda.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/FCG.Notifications.IntegrationTests/FCG.Notifications.IntegrationTests.csproj" />

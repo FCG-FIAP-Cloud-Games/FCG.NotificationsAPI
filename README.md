@@ -53,7 +53,8 @@ src/
 ├── FCG.Notifications.Api/             Host, controllers, Swagger, /health, /info
 ├── FCG.Notifications.Application/     Casos de uso, contratos de eventos, abstrações
 ├── FCG.Notifications.Domain/          Entidades e enums (sem dependências)
-└── FCG.Notifications.Infrastructure/  MassTransit/RabbitMQ, dados, entrega SMTP, IoC
+├── FCG.Notifications.Infrastructure/  MassTransit/RabbitMQ, dados, entrega SMTP, IoC
+└── FCG.Notifications.Lambda/          Entrada SQS, invocação agendada e adaptação AWS
 tests/
 ├── FCG.Notifications.UnitTests/
 └── FCG.Notifications.IntegrationTests/
@@ -62,7 +63,7 @@ docker/                                Scripts do compose e ensaio do dispatcher
 k8s/                                   Manifestos do Notifications
 ```
 
-Dependências: `Api → Application, Infrastructure`; `Infrastructure → Application, Domain`; `Application → Domain`. Os pacotes usam gerenciamento central (`Directory.Packages.props`) e o build trata avisos como erros.
+Dependências: `Api → Application, Infrastructure`; `Lambda → Infrastructure`; `Infrastructure → Application, Domain`; `Application → Domain`. Os pacotes usam gerenciamento central (`Directory.Packages.props`) e o build trata avisos como erros.
 
 ## Eventos, exchanges e filas
 
@@ -96,6 +97,8 @@ Todos herdam `IEventEnvelope` (`EventId`, `CorrelationId`, `OccurredAt`, `Versio
 **Direto (padrão).** O consumer grava a projeção de e-mail e envia por SMTP na hora. A idempotência fica a cargo do broker: repetir a mesma mensagem pode reenviar o e-mail.
 
 **Persistente.** Ative com `NotificationsDispatcher__Enabled=true`. Os consumers gravam o evento numa caixa de entrada (`inbox_messages`, chave `EventId + ConsumerName`) e cria uma linha em `notifications`; um dispatcher em background envia depois. Resultado: **o mesmo evento nunca gera dois e-mails**, mesmo com redelivery, e o histórico fica auditável.
+
+**Serverless AWS.** [`aws/template.yaml`](aws/template.yaml) provisiona SNS, SQS, DLQs e uma função Lambda com resposta de falha parcial por registro. O código usa os mesmos processadores e a mesma Inbox do host RabbitMQ; a gravação da Inbox, da projeção de e-mail e das intenções continua atômica no PostgreSQL. Uma Lambda agendada executa o dispatcher persistente, recuperando trabalho sem depender de novas mensagens SQS. Veja [implantação, alarmes, ensaios e limites do SES](docs/serverless-aws.md).
 
 Requisitos do modo persistente:
 

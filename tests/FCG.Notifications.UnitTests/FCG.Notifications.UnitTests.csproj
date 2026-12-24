@@ -1,5 +1,6 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
     <OutputType>Exe</OutputType>
@@ -14,6 +15,7 @@
     <PackageReference Include="Microsoft.Extensions.Configuration" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="Amazon.Lambda.TestUtilities" />
     <PackageReference Include="xunit.runner.visualstudio">
       <PrivateAssets>all</PrivateAssets>
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
@@ -25,6 +27,7 @@
     <ProjectReference Include="..\..\src\FCG.Notifications.Domain\FCG.Notifications.Domain.csproj" />
     <ProjectReference Include="..\..\src\FCG.Notifications.Application\FCG.Notifications.Application.csproj" />
     <ProjectReference Include="..\..\src\FCG.Notifications.Infrastructure\FCG.Notifications.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\src\FCG.Notifications.Lambda\FCG.Notifications.Lambda.csproj" />
   </ItemGroup>
 
   <ItemGroup>

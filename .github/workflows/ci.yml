@@ -37,7 +37,9 @@ jobs:
 
       - uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: 8.0.x
+          dotnet-version: |
+            8.0.x
+            10.0.x
 
       # Os projetos de teste são compilados direto, sem a solução .slnx
       # (que exige SDK 9.0.200 ou superior).
