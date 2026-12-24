@@ -29,5 +29,6 @@
 
   <ItemGroup>
     <Using Include="Xunit" />
+    <None Include="../../docs/test-payloads/payment-*.json" Link="test-payloads/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

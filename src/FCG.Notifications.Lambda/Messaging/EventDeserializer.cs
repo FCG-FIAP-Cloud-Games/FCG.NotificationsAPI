@@ -16,26 +16,8 @@ internal static class EventDeserializer
         return UserCreatedEventValidator.IsValid(user) ? user : throw InvalidBody();
     });
 
-    internal static PaymentProcessedEvent ReadPayment(string body) => Read(body, fields =>
-    {
-        // O valor zero do enum representa Approved. Nunca inferir aprovação por omissão.
-        var status = fields["Status"].GetString() switch
-        {
-            nameof(PaymentStatus.Approved) => PaymentStatus.Approved,
-            nameof(PaymentStatus.Rejected) => PaymentStatus.Rejected,
-            _ => throw InvalidBody()
-        };
-
-        var payment = new PaymentProcessedEvent(
-            fields["EventId"].GetGuid(), fields["CorrelationId"].GetGuid(),
-            fields["OccurredAt"].GetDateTimeOffset(), fields["Version"].GetInt32(),
-            fields["PaymentId"].GetGuid(), fields["OrderId"].GetGuid(),
-            fields["UserId"].GetGuid(), fields["GameId"].GetGuid(),
-            fields["Amount"].GetDecimal(), fields["Currency"].GetString()!, status);
-
-        return PaymentProcessedEventValidator.IsValid(payment) && !string.IsNullOrWhiteSpace(payment.Currency)
-            ? payment : throw InvalidBody();
-    });
+    internal static PaymentProcessedEvent ReadPayment(string body) =>
+        PaymentEventReader.ReadPayment(body) ?? throw InvalidBody();
 
     private static T Read<T>(string body, Func<Dictionary<string, JsonElement>, T> create)
         where T : IEventEnvelope
