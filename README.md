@@ -5,6 +5,7 @@
 A [Lambda de notificações](src/FCG.Notifications.Lambda/) recebe lotes SQS de cadastro e pagamento. O laboratório local validou o processamento com Moto e processadores simulados. **Os dois gatilhos estão desabilitados no Terraform.** A integração dos processadores reais, a implantação e a homologação na AWS continuam pendentes.
 
 - [Arquitetura, contratos, evidências e operação](docs/serverless.md)
+- [Confirmação de compra e testes com o roteador SQS (EP02-03)](docs/notificacoes-compra.md)
 - [Executar o laboratório isolado](tests/lam11/README.md)
 - [Empacotar a função e validar o módulo Terraform](terraform/modules/notifications-lambda/README.md)
 
