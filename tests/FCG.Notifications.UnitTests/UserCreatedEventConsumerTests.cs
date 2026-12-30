@@ -3,6 +3,7 @@ using FCG.Notifications.Application.Notifications;
 using FCG.Notifications.Application.Abstractions;
 using FCG.Notifications.Infrastructure.Messaging;
 using FCG.Notifications.Infrastructure.Messaging.Consumers;
+using FCG.Notifications.Infrastructure.Messaging.Processors;
 using FCG.Notifications.UnitTests.TestDoubles;
 using MassTransit;
 using MassTransit.Testing;
@@ -22,6 +23,7 @@ public class UserCreatedEventConsumerTests
             .AddSingleton<INotificationSender>(sender)
             .AddSingleton<IUserEmailRepository>(emailRepository)
             .AddScoped<IWelcomeEmailService, WelcomeEmailService>()
+            .AddScoped<UserCreatedEventProcessor>()
             .AddMassTransitTestHarness(x =>
             {
                 x.AddConsumer<UserCreatedEventConsumer>();
@@ -60,6 +62,7 @@ public class UserCreatedEventConsumerTests
             .AddSingleton<INotificationSender>(sender)
             .AddSingleton<IUserEmailRepository, InMemoryUserEmailRepository>()
             .AddScoped<IWelcomeEmailService, WelcomeEmailService>()
+            .AddScoped<UserCreatedEventProcessor>()
             .AddMassTransitTestHarness(x =>
             {
                 x.AddConsumer<UserCreatedEventConsumer>();
@@ -96,6 +99,7 @@ public class UserCreatedEventConsumerTests
             .AddSingleton<INotificationSender>(sender)
             .AddSingleton<IUserEmailRepository, InMemoryUserEmailRepository>()
             .AddScoped<IWelcomeEmailService, WelcomeEmailService>()
+            .AddScoped<UserCreatedEventProcessor>()
             .AddMassTransitTestHarness(x =>
             {
                 x.AddConsumer<UserCreatedEventConsumer>();
@@ -134,6 +138,7 @@ public class UserCreatedEventConsumerTests
             .AddSingleton<INotificationSender>(sender)
             .AddSingleton<IUserEmailRepository, InMemoryUserEmailRepository>()
             .AddScoped<IWelcomeEmailService, WelcomeEmailService>()
+            .AddScoped<UserCreatedEventProcessor>()
             .AddMassTransitTestHarness(x =>
             {
                 x.AddConsumer<UserCreatedEventConsumer>();

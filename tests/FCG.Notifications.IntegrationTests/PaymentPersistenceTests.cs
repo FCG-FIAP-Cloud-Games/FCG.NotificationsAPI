@@ -7,6 +7,7 @@ using FCG.Notifications.Infrastructure.Data;
 using FCG.Notifications.Infrastructure.Delivery;
 using FCG.Notifications.Infrastructure.Messaging;
 using FCG.Notifications.Infrastructure.Messaging.Consumers;
+using FCG.Notifications.Infrastructure.Messaging.Processors;
 using MassTransit;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -213,12 +214,13 @@ public class PaymentPersistenceTests
         }).Build();
         using var provider = new ServiceCollection()
             .AddSingleton<IPurchaseConfirmationService>(new PurchaseConfirmationService(smtp, new UserEmailRepository(db)))
-            .AddSingleton<ILogger<PaymentProcessedEventConsumer>>(NullLogger<PaymentProcessedEventConsumer>.Instance)
+            .AddSingleton<ILogger<PaymentProcessedEventProcessor>>(NullLogger<PaymentProcessedEventProcessor>.Instance)
             .AddSingleton(new NotificationsDispatcherOptions { Enabled = enabled })
             .AddSingleton<IConfiguration>(configuration)
             .AddSingleton<IInboxStore>(new InboxStore(db))
             .AddSingleton<IUnitOfWork>(new UnitOfWork(db))
             .AddSingleton<INotificationRepository>(new NotificationRepository(db))
+            .AddTransient<PaymentProcessedEventProcessor>()
             .AddTransient<PaymentProcessedEventConsumer>().BuildServiceProvider(true);
         await provider.GetRequiredService<PaymentProcessedEventConsumer>().Consume(ContextProxy.Create(payment));
         if (enabled) Assert.Equal(0, smtp.Sends);

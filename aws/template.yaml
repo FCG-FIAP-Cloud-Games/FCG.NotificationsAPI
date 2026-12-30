@@ -1,0 +1,256 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: FCG Notifications - SNS, SQS, Lambda, persistent delivery and DLQs.
+
+Parameters:
+  NotificationsDatabaseConnectionString:
+    Type: String
+    NoEcho: true
+    Description: PostgreSQL connection string for the Notifications database.
+  SmtpHost:
+    Type: String
+  SmtpPort:
+    Type: Number
+    Default: 587
+  SmtpUser:
+    Type: String
+    Default: ''
+  SmtpPassword:
+    Type: String
+    NoEcho: true
+    Default: ''
+  SmtpFrom:
+    Type: String
+  SmtpDestinationId:
+    Type: String
+    Default: ses
+    AllowedPattern: '^[A-Za-z0-9_-]{1,100}$'
+  LambdaSubnetIds:
+    Type: List<AWS::EC2::Subnet::Id>
+    Description: Private subnets with routes to PostgreSQL and the SMTP relay.
+  LambdaSecurityGroupIds:
+    Type: List<AWS::EC2::SecurityGroup::Id>
+
+Globals:
+  Function:
+    Runtime: dotnet10
+    Architectures:
+      - x86_64
+    MemorySize: 512
+    Timeout: 60
+    VpcConfig:
+      SubnetIds: !Ref LambdaSubnetIds
+      SecurityGroupIds: !Ref LambdaSecurityGroupIds
+    Environment:
+      Variables:
+        ConnectionStrings__NotificationsDatabase: !Ref NotificationsDatabaseConnectionString
+        NotificationsDispatcher__Enabled: 'true'
+        NotificationsDispatcher__BatchSize: '10'
+        NotificationsDispatcher__LeaseSeconds: '300'
+        NotificationsDispatcher__AttemptTimeoutSeconds: '60'
+        NotificationsDispatcher__RetrySeconds: '60'
+        NotificationsDispatcher__MaxAttempts: '3'
+        Smtp__Id: !Ref SmtpDestinationId
+        Smtp__Host: !Ref SmtpHost
+        Smtp__Port: !Ref SmtpPort
+        Smtp__User: !Ref SmtpUser
+        Smtp__Password: !Ref SmtpPassword
+        Smtp__From: !Ref SmtpFrom
+        Smtp__SecureSocketOptions: StartTls
+
+Resources:
+  UserCreatedTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: !Sub '${AWS::StackName}-user-created'
+
+  PaymentProcessedTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: !Sub '${AWS::StackName}-payment-processed'
+
+  UserCreatedDeadLetterQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: !Sub '${AWS::StackName}-user-created-dlq'
+      MessageRetentionPeriod: 1209600
+
+  PaymentProcessedDeadLetterQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: !Sub '${AWS::StackName}-payment-processed-dlq'
+      MessageRetentionPeriod: 1209600
+
+  UserCreatedQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: !Sub '${AWS::StackName}-user-created'
+      VisibilityTimeout: 360
+      RedrivePolicy:
+        deadLetterTargetArn: !GetAtt UserCreatedDeadLetterQueue.Arn
+        maxReceiveCount: 5
+
+  PaymentProcessedQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: !Sub '${AWS::StackName}-payment-processed'
+      VisibilityTimeout: 360
+      RedrivePolicy:
+        deadLetterTargetArn: !GetAtt PaymentProcessedDeadLetterQueue.Arn
+        maxReceiveCount: 5
+
+  UserCreatedQueuePolicy:
+    Type: AWS::SQS::QueuePolicy
+    Properties:
+      Queues:
+        - !Ref UserCreatedQueue
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: sns.amazonaws.com
+            Action: sqs:SendMessage
+            Resource: !GetAtt UserCreatedQueue.Arn
+            Condition:
+              ArnEquals:
+                aws:SourceArn: !Ref UserCreatedTopic
+
+  PaymentProcessedQueuePolicy:
+    Type: AWS::SQS::QueuePolicy
+    Properties:
+      Queues:
+        - !Ref PaymentProcessedQueue
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: sns.amazonaws.com
+            Action: sqs:SendMessage
+            Resource: !GetAtt PaymentProcessedQueue.Arn
+            Condition:
+              ArnEquals:
+                aws:SourceArn: !Ref PaymentProcessedTopic
+
+  UserCreatedSubscription:
+    Type: AWS::SNS::Subscription
+    DependsOn: UserCreatedQueuePolicy
+    Properties:
+      TopicArn: !Ref UserCreatedTopic
+      Protocol: sqs
+      Endpoint: !GetAtt UserCreatedQueue.Arn
+      RawMessageDelivery: true
+
+  PaymentProcessedSubscription:
+    Type: AWS::SNS::Subscription
+    DependsOn: PaymentProcessedQueuePolicy
+    Properties:
+      TopicArn: !Ref PaymentProcessedTopic
+      Protocol: sqs
+      Endpoint: !GetAtt PaymentProcessedQueue.Arn
+      RawMessageDelivery: true
+
+  NotificationsSqsFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub '${AWS::StackName}-notifications-sqs'
+      CodeUri: ../src/FCG.Notifications.Lambda/
+      Handler: FCG.Notifications.Lambda::FCG.Notifications.Lambda.NotificationsFunction::HandleSqsAsync
+      Policies:
+        - AWSLambdaBasicExecutionRole
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaVPCAccessExecutionRole
+        - SQSPollerPolicy:
+            QueueName: !GetAtt UserCreatedQueue.QueueName
+        - SQSPollerPolicy:
+            QueueName: !GetAtt PaymentProcessedQueue.QueueName
+      Events:
+        UserCreated:
+          Type: SQS
+          Properties:
+            Queue: !GetAtt UserCreatedQueue.Arn
+            BatchSize: 10
+            FunctionResponseTypes:
+              - ReportBatchItemFailures
+        PaymentProcessed:
+          Type: SQS
+          Properties:
+            Queue: !GetAtt PaymentProcessedQueue.Arn
+            BatchSize: 10
+            FunctionResponseTypes:
+              - ReportBatchItemFailures
+      Metadata:
+        BuildMethod: dotnet10
+
+  NotificationsDispatcherFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub '${AWS::StackName}-notifications-dispatcher'
+      CodeUri: ../src/FCG.Notifications.Lambda/
+      Handler: FCG.Notifications.Lambda::FCG.Notifications.Lambda.NotificationsFunction::DispatchPendingAsync
+      Timeout: 900
+      Policies:
+        - AWSLambdaBasicExecutionRole
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaVPCAccessExecutionRole
+      Events:
+        DispatchSchedule:
+          Type: Schedule
+          Properties:
+            Schedule: rate(1 minute)
+            Enabled: true
+      Metadata:
+        BuildMethod: dotnet10
+
+  NotificationsSqsLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/${AWS::StackName}-notifications-sqs'
+      RetentionInDays: 30
+
+  NotificationsDispatcherLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/${AWS::StackName}-notifications-dispatcher'
+      RetentionInDays: 30
+
+  UserCreatedDlqAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: User-created notification events are accumulating in the DLQ.
+      Namespace: AWS/SQS
+      MetricName: ApproximateNumberOfMessagesVisible
+      Dimensions:
+        - Name: QueueName
+          Value: !GetAtt UserCreatedDeadLetterQueue.QueueName
+      Statistic: Maximum
+      Period: 60
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+
+  PaymentProcessedDlqAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: Payment notification events are accumulating in the DLQ.
+      Namespace: AWS/SQS
+      MetricName: ApproximateNumberOfMessagesVisible
+      Dimensions:
+        - Name: QueueName
+          Value: !GetAtt PaymentProcessedDeadLetterQueue.QueueName
+      Statistic: Maximum
+      Period: 60
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+
+Outputs:
+  UserCreatedTopicArn:
+    Value: !Ref UserCreatedTopic
+  PaymentProcessedTopicArn:
+    Value: !Ref PaymentProcessedTopic
+  UserCreatedDeadLetterQueueUrl:
+    Value: !Ref UserCreatedDeadLetterQueue
+  PaymentProcessedDeadLetterQueueUrl:
+    Value: !Ref PaymentProcessedDeadLetterQueue

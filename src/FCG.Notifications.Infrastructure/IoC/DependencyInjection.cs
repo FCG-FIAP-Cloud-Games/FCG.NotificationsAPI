@@ -5,6 +5,7 @@ using FCG.Notifications.Infrastructure.Data;
 using FCG.Notifications.Infrastructure.Delivery;
 using FCG.Notifications.Infrastructure.Messaging;
 using FCG.Notifications.Infrastructure.Messaging.Consumers;
+using FCG.Notifications.Infrastructure.Messaging.Processors;
 using MassTransit;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -29,21 +30,7 @@ public static class DependencyInjection
         // UriFormatException que o MassTransit lança mais adiante.
         rabbitMqOptions.Validate();
 
-        // Connection string própria do serviço (Card 28, item 11). A leitura fica dentro
-        // da lambda: o erro só aparece quando o contexto é usado, então o host (e o /health)
-        // sobem mesmo sem banco configurado.
-        services.AddDbContext<NotificationsDbContext>(options =>
-            options.UseNpgsql(
-                configuration.GetConnectionString(DatabaseConnectionName)
-                    ?? throw new InvalidOperationException(
-                        $"Connection string '{DatabaseConnectionName}' não configurada.")));
-
-        services.AddScoped<IInboxStore, InboxStore>();
-        services.AddScoped<INotificationRepository, NotificationRepository>();
-        services.AddScoped<INotificationOperationsQuery, NotificationRepository>();
-        services.AddScoped<INotificationReconciliation, NotificationRepository>();
-        services.AddScoped<IUnitOfWork, UnitOfWork>();
-        services.AddScoped<IUserEmailRepository, UserEmailRepository>();
+        RegisterPersistence(services, configuration);
 
         services.AddScoped<INotificationSender, SmtpNotificationSender>();
         var dispatcherOptions = configuration.GetSection("NotificationsDispatcher").Get<NotificationsDispatcherOptions>()
@@ -60,6 +47,8 @@ public static class DependencyInjection
         services.AddHostedService<NotificationsDispatcherWorker>();
         services.AddScoped<IWelcomeEmailService, WelcomeEmailService>();
         services.AddScoped<IPurchaseConfirmationService, PurchaseConfirmationService>();
+        services.AddScoped<UserCreatedEventProcessor>();
+        services.AddScoped<PaymentProcessedEventProcessor>();
 
         var enablePurchaseNotificationTestEndpoint = configuration.GetValue<bool>(
             "Messaging:EnablePurchaseNotificationTestEndpoint");
@@ -145,6 +134,49 @@ public static class DependencyInjection
         });
 
         return services;
+    }
+
+    public static IServiceCollection AddNotificationsServerlessInfrastructure(
+        this IServiceCollection services,
+        IConfiguration configuration)
+    {
+        RegisterPersistence(services, configuration);
+
+        var dispatcherOptions = configuration.GetSection("NotificationsDispatcher").Get<NotificationsDispatcherOptions>()
+            ?? new NotificationsDispatcherOptions();
+        if (!dispatcherOptions.Enabled)
+            throw new InvalidOperationException("NotificationsDispatcher:Enabled=true é obrigatório no runtime Lambda.");
+
+        dispatcherOptions.Validate();
+        ValidatePersistentSmtpDestinationIds(configuration);
+        services.AddSingleton(dispatcherOptions);
+        services.AddScoped<INotificationSender, SmtpNotificationSender>();
+        services.AddScoped<IPersistentSmtpTransport, PersistentSmtpTransport>();
+        services.AddScoped<PersistentNotificationDispatcher>();
+        services.AddScoped<IWelcomeEmailService, WelcomeEmailService>();
+        services.AddScoped<IPurchaseConfirmationService, PurchaseConfirmationService>();
+        services.AddScoped<UserCreatedEventProcessor>();
+        services.AddScoped<PaymentProcessedEventProcessor>();
+
+        return services;
+    }
+
+    private static void RegisterPersistence(IServiceCollection services, IConfiguration configuration)
+    {
+        // Connection string própria do serviço. A leitura fica dentro da lambda para
+        // preservar o startup sem conexão com banco nos hosts HTTP e Lambda.
+        services.AddDbContext<NotificationsDbContext>(options =>
+            options.UseNpgsql(
+                configuration.GetConnectionString(DatabaseConnectionName)
+                    ?? throw new InvalidOperationException(
+                        $"Connection string '{DatabaseConnectionName}' não configurada.")));
+
+        services.AddScoped<IInboxStore, InboxStore>();
+        services.AddScoped<INotificationRepository, NotificationRepository>();
+        services.AddScoped<INotificationOperationsQuery, NotificationRepository>();
+        services.AddScoped<INotificationReconciliation, NotificationRepository>();
+        services.AddScoped<IUnitOfWork, UnitOfWork>();
+        services.AddScoped<IUserEmailRepository, UserEmailRepository>();
     }
 
     // Falha na subida (e não em cada mensagem, indo para a fila _error) quando o modo

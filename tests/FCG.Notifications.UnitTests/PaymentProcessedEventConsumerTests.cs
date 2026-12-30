@@ -3,6 +3,7 @@ using FCG.Notifications.Application.Messaging.Contracts;
 using FCG.Notifications.Application.Notifications;
 using FCG.Notifications.Infrastructure.Messaging;
 using FCG.Notifications.Infrastructure.Messaging.Consumers;
+using FCG.Notifications.Infrastructure.Messaging.Processors;
 using FCG.Notifications.UnitTests.TestDoubles;
 using MassTransit;
 using MassTransit.Testing;
@@ -43,6 +44,7 @@ public class PaymentProcessedEventConsumerTests
             .AddSingleton<INotificationSender>(sender)
             .AddSingleton<IUserEmailRepository>(_ => CreateUserEmailRepository())
             .AddScoped<IPurchaseConfirmationService, PurchaseConfirmationService>()
+            .AddScoped<PaymentProcessedEventProcessor>()
             .AddMassTransitTestHarness(x => x.AddConsumer<PaymentProcessedEventConsumer>())
             .BuildServiceProvider(true);
 
@@ -69,6 +71,7 @@ public class PaymentProcessedEventConsumerTests
             .AddSingleton<INotificationSender>(sender)
             .AddSingleton<IUserEmailRepository>(_ => CreateUserEmailRepository())
             .AddScoped<IPurchaseConfirmationService, PurchaseConfirmationService>()
+            .AddScoped<PaymentProcessedEventProcessor>()
             .AddMassTransitTestHarness(x => x.AddConsumer<PaymentProcessedEventConsumer>())
             .BuildServiceProvider(true);
 
@@ -92,6 +95,7 @@ public class PaymentProcessedEventConsumerTests
             .AddSingleton<INotificationSender>(sender)
             .AddSingleton<IUserEmailRepository>(_ => CreateUserEmailRepository())
             .AddScoped<IPurchaseConfirmationService, PurchaseConfirmationService>()
+            .AddScoped<PaymentProcessedEventProcessor>()
             .AddMassTransitTestHarness(x => x.AddConsumer<PaymentProcessedEventConsumer>())
             .BuildServiceProvider(true);
 
@@ -116,6 +120,7 @@ public class PaymentProcessedEventConsumerTests
             .AddSingleton<INotificationSender>(sender)
             .AddSingleton<IUserEmailRepository>(_ => CreateUserEmailRepository())
             .AddScoped<IPurchaseConfirmationService, PurchaseConfirmationService>()
+            .AddScoped<PaymentProcessedEventProcessor>()
             .AddMassTransitTestHarness(x => x.AddConsumer<PaymentProcessedEventConsumer>())
             .BuildServiceProvider(true);
 
@@ -142,6 +147,7 @@ public class PaymentProcessedEventConsumerTests
             .AddSingleton<INotificationSender>(sender)
             .AddSingleton<IUserEmailRepository>(_ => CreateUserEmailRepository())
             .AddScoped<IPurchaseConfirmationService, PurchaseConfirmationService>()
+            .AddScoped<PaymentProcessedEventProcessor>()
             .AddMassTransitTestHarness(x =>
             {
                 x.AddConsumer<PaymentProcessedEventConsumer>();
