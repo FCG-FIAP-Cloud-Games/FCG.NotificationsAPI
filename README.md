@@ -1,5 +1,16 @@
 # FCG.NotificationsAPI
 
+## Fase 3 — Notifications Serverless (EP02-01, issue #91)
+
+A [Lambda de notificações](src/FCG.Notifications.Lambda/) recebe lotes SQS de cadastro e pagamento. O laboratório local validou o processamento com Moto e processadores simulados. **Os dois gatilhos estão desabilitados no Terraform.** A integração dos processadores reais, a implantação e a homologação na AWS continuam pendentes.
+
+- [Arquitetura, contratos, evidências e operação](docs/serverless.md)
+- [Confirmação de compra e testes com o roteador SQS (EP02-03)](docs/notificacoes-compra.md)
+- [Executar o laboratório isolado](tests/lam11/README.md)
+- [Empacotar a função e validar o módulo Terraform](terraform/modules/notifications-lambda/README.md)
+
+## Fase 2 — API e consumidores RabbitMQ
+
 Microsserviço da FCG (FIAP Cloud Games) que **consome eventos de domínio pelo RabbitMQ e envia e-mails por SMTP**: boas-vindas quando uma conta é criada e confirmação quando um pagamento é aprovado. Ele não acessa os bancos de Users, Catalog ou Payments; reage apenas a eventos e mantém uma projeção própria de e-mails.
 
 ## Início rápido
@@ -265,6 +276,20 @@ Payloads prontos em [`docs/test-payloads/`](docs/test-payloads/):
 | `user-email-updated.json` | `UserEmailUpdatedEvent` | Atualiza a projeção, sem e-mail |
 
 Em **Exchanges** → exchange desejado → **Publish message**: deixe a *routing key* vazia, defina `content_type = application/json` e cole o JSON em *Payload*. Para o pagamento, publique antes o `user-created.json` (mesmo `userId`). Ao repetir um evento, troque `eventId`, `correlationId` e os IDs de pedido e pagamento. Os endereços `example.net` são marcadores: troque por uma caixa sua.
+
+### Processamento independente do `UserCreatedEvent`
+
+A Application expõe `IProcessadorUserCreated` para processar JSON puro ou o envelope MassTransit sem depender de broker, UsersAPI ou Lambda. Ele valida o contrato, grava a projeção de e-mail, gera as boas-vindas e usa as portas de envio e idempotência. Eventos inválidos são permanentes; falhas de persistência ou envio são transitórias e permitem nova tentativa. O resultado e o escopo estruturado dos logs preservam `EventId` e `CorrelationId`; logs não incluem nome nem e-mail.
+
+O fluxo, os contratos, os motivos de validação e as limitações da janela de envio estão detalhados em [`docs/user-created-processamento.md`](docs/user-created-processamento.md). Os testes independentes cobrem evento válido, inválidos, duplicado e falha transitória com dublês em memória.
+
+| Payload independente | Resultado esperado |
+|---|---|
+| `user-created.json` | `Processado`, com envio e projeção |
+| `user-created-invalid-email.json` | `Invalido` / `EmailInvalido` |
+| `user-created-invalid-version.json` | `Invalido` / `VersaoNaoSuportada` |
+| `user-created-missing-name.json` | `Invalido` / `NomeVazio` |
+| `user-created-duplicate.json` após `user-created.json` | `Duplicado`, sem segundo envio |
 
 ### Como ler as filas no RabbitMQ
 

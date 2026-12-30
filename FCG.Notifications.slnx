@@ -8,6 +8,7 @@
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/FCG.Notifications.IntegrationTests/FCG.Notifications.IntegrationTests.csproj" />
+    <Project Path="tests/FCG.Notifications.Lambda.UnitTests/FCG.Notifications.Lambda.UnitTests.csproj" />
     <Project Path="tests/FCG.Notifications.UnitTests/FCG.Notifications.UnitTests.csproj" />
   </Folder>
 </Solution>
