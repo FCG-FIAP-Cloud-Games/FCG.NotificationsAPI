@@ -1,15 +1,12 @@
 using Amazon.Lambda.Core;
-using Amazon.Lambda.Serialization.SystemTextJson;
 using Amazon.Lambda.SQSEvents;
 using FCG.Notifications.Lambda.Bootstrap;
 using FCG.Notifications.Lambda.Messaging;
 using Microsoft.Extensions.DependencyInjection;
 
-[assembly: LambdaSerializer(typeof(DefaultLambdaJsonSerializer))]
-
 namespace FCG.Notifications.Lambda;
 
-public sealed class NotificationsFunction
+public sealed partial class NotificationsFunction
 {
     private static readonly TimeSpan ResponseMargin = TimeSpan.FromMilliseconds(500);
 
